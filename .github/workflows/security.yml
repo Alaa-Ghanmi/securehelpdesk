@@ -1,0 +1,92 @@
+# Pipeline DevSecOps de SecureHelpDesk (GitHub Actions). Politique : security/PIPELINE.md
+# Aucun job n'a "continue-on-error" : un contrôle en échec fait échouer le pipeline.
+# Sur la version vulnérable, "sast" et "dependencies" DOIVENT échouer.
+name: security
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    container: python:3.12-slim
+    services:
+      db:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: helpdesk_test
+          POSTGRES_HOST_AUTH_METHOD: trust # base jetable du job
+        options: >-
+          --health-cmd "pg_isready -U postgres -d helpdesk_test"
+          --health-interval 5s --health-retries 20
+    env:
+      TEST_DATABASE_URL: postgresql+psycopg://postgres@db:5432/helpdesk_test
+    steps:
+      - uses: actions/checkout@v5
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -v
+
+  # 1. Analyse statique du code
+  sast:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: >
+          docker run --rm -v "$PWD:/src" -w /src semgrep/semgrep:1.187.0
+          semgrep scan --metrics=off --config security/semgrep.yml
+          --config p/python --config p/flask --severity ERROR --error
+
+  # 2. Analyse des dépendances
+  dependencies:
+    runs-on: ubuntu-latest
+    container: python:3.12-slim
+    steps:
+      - uses: actions/checkout@v5
+      - run: pip install pip-audit==2.10.1
+      - run: pip-audit -r requirements.txt
+
+  # 4. Détection de secrets sur tout l'historique, valeurs caviardées
+  secrets:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - run: >
+          docker run --rm -v "$PWD:/repo"
+          -e GIT_CONFIG_COUNT=1 -e GIT_CONFIG_KEY_0=safe.directory -e GIT_CONFIG_VALUE_0=/repo
+          ghcr.io/gitleaks/gitleaks:v8.24.2
+          git --redact --verbose --exit-code 1 /repo
+
+  # 5. Analyse des fichiers de déploiement
+  iac:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - run: >
+          docker run --rm -v "$PWD:/src" aquasec/trivy:0.69.3
+          config --severity HIGH,CRITICAL --exit-code 1 /src
+
+  # 3. Construction et analyse de l'image, seulement si tout le reste passe
+  image-scan:
+    runs-on: ubuntu-latest
+    needs: [tests, sast, dependencies, secrets, iac]
+    steps:
+      - uses: actions/checkout@v5
+      - run: docker build -t securehelpdesk:ci .
+      - name: L'image ne s'exécute pas en root
+        run: test "$(docker image inspect --format '{{.Config.User}}' securehelpdesk:ci)" = "10001:10001"
+      - name: CVE critiques ayant un correctif
+        run: >
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.69.3
+          image --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 securehelpdesk:ci
+      - name: Secrets dans l'image
+        run: >
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock aquasec/trivy:0.69.3
+          image --scanners secret --exit-code 1 securehelpdesk:ci
