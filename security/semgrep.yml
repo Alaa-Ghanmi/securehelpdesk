@@ -1,0 +1,24 @@
+# Règles propres au projet, ajoutées aux règles publiques p/python et p/flask.
+rules:
+  - id: sql-non-litteral
+    languages: [python]
+    severity: ERROR
+    message: "Requête SQL construite dynamiquement (injection SQL, VULN-01). Utiliser l'ORM ou des paramètres."
+    patterns:
+      - pattern: $CONN.exec_driver_sql($SQL, ...)
+      - pattern-not: $CONN.exec_driver_sql("...", ...)
+
+  - id: jinja-filtre-safe
+    languages: [generic]
+    severity: ERROR
+    message: "Le filtre safe désactive l'échappement HTML (XSS, VULN-03)."
+    paths:
+      include: ["*.html"]
+    pattern-regex: \{\{[^}]*\|\s*safe\b
+
+  - id: secret-renvoye-au-client
+    languages: [python]
+    severity: ERROR
+    message: "Un secret de configuration est renvoyé dans une réponse (VULN-04)."
+    pattern: |
+      jsonify(..., $KEY=current_app.config["SECRET_KEY"], ...)

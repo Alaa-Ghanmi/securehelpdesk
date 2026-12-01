@@ -1,0 +1,61 @@
+{% extends "base.html" %}
+{% block title %}Ticket {{ ticket.id }}{% endblock %}
+{% block content %}
+<h1 class="h3">#{{ ticket.id }} - {{ ticket.title }}</h1>
+<p class="text-muted">
+  Client: {{ ticket.client.username }} |
+  Technician: {{ ticket.technician.username if ticket.technician else 'unassigned' }} |
+  Status: {{ STATUS_LABELS[ticket.status] }} |
+  Priority: {{ PRIORITY_LABELS[ticket.priority] }} |
+  Created: {{ ticket.created_at.strftime('%Y-%m-%d %H:%M %Z') }}
+</p>
+<div class="card card-body mb-4 ticket-description">{# VULN-03 (stored XSS): "safe" disables escaping, see security/03-stored-xss.md #}{{ ticket.description|safe }}</div>
+
+{% if current_user.role == 'admin' or (current_user.role == 'technician' and ticket.technician_id == current_user.id) %}
+<form method="post" action="{{ url_for('tickets.update_ticket', ticket_id=ticket.id) }}" class="card card-body mb-3">
+  <h2 class="h5">Update</h2>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label class="form-label" for="status">Status</label>
+  <select class="form-select mb-2" id="status" name="status">
+    {% for value, label in STATUS_LABELS.items() %}
+      <option value="{{ value }}" {{ 'selected' if value == ticket.status }}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <label class="form-label" for="priority">Priority</label>
+  <select class="form-select mb-2" id="priority" name="priority">
+    {% for value, label in PRIORITY_LABELS.items() %}
+      <option value="{{ value }}" {{ 'selected' if value == ticket.priority }}>{{ label }}</option>
+    {% endfor %}
+  </select>
+  <button class="btn btn-primary">Save</button>
+</form>
+{% endif %}
+
+{% if current_user.role == 'admin' %}
+<form method="post" action="{{ url_for('admin.assign_ticket', ticket_id=ticket.id) }}" class="card card-body mb-3">
+  <h2 class="h5">Assignment</h2>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label class="form-label" for="technician_id">Technician</label>
+  <select class="form-select mb-2" id="technician_id" name="technician_id">
+    <option value="">unassigned</option>
+    {% for tech in technicians %}
+      <option value="{{ tech.id }}" {{ 'selected' if tech.id == ticket.technician_id }}>{{ tech.username }}</option>
+    {% endfor %}
+  </select>
+  <button class="btn btn-primary">Assign</button>
+</form>
+<form method="post" action="{{ url_for('admin.edit_ticket', ticket_id=ticket.id) }}" class="card card-body mb-3">
+  <h2 class="h5">Edit content</h2>
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <label class="form-label" for="title">Title</label>
+  <input class="form-control mb-2" id="title" name="title" value="{{ ticket.title }}" required maxlength="120">
+  <label class="form-label" for="description">Description</label>
+  <textarea class="form-control mb-2" id="description" name="description" rows="4" required maxlength="5000">{{ ticket.description }}</textarea>
+  <button class="btn btn-secondary">Save content</button>
+</form>
+<form method="post" action="{{ url_for('admin.delete_ticket', ticket_id=ticket.id) }}">
+  <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+  <button class="btn btn-danger">Delete ticket</button>
+</form>
+{% endif %}
+{% endblock %}

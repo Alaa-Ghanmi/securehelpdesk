@@ -1,0 +1,99 @@
+# Pipeline DevSecOps de SecureHelpDesk. Politique de blocage : security/PIPELINE.md
+# Aucun job de sécurité n'a "allow_failure" : un échec arrête le pipeline.
+# Sur la version vulnérable, le pipeline DOIT échouer à l'étape "security".
+
+stages: [test, security, build, image-scan]
+
+variables:
+  # Versions fixées : jamais "latest" (voir l'incident Trivy de mars 2026).
+  SEMGREP_IMAGE: "semgrep/semgrep:1.187.0"
+  GITLEAKS_IMAGE: "ghcr.io/gitleaks/gitleaks:v8.24.2"
+  TRIVY_IMAGE: "aquasec/trivy:0.69.3"
+  APP_IMAGE: "$CI_REGISTRY_IMAGE:$CI_COMMIT_SHA"
+
+tests:
+  stage: test
+  image: python:3.12-slim
+  services:
+    - name: postgres:16-alpine
+      alias: db
+  variables:
+    POSTGRES_DB: helpdesk_test
+    POSTGRES_HOST_AUTH_METHOD: trust   # base jetable, visible du job seulement
+    TEST_DATABASE_URL: "postgresql+psycopg://postgres@db:5432/helpdesk_test"
+  script:
+    - pip install -r requirements-dev.txt
+    - pytest -v --junitxml=pytest.xml
+  artifacts:
+    when: always
+    reports:
+      junit: pytest.xml
+
+# 1. Analyse statique du code
+sast:
+  stage: security
+  image: $SEMGREP_IMAGE
+  script:
+    - semgrep scan --metrics=off --config security/semgrep.yml --config p/python --config p/flask --severity ERROR --error --json-output=semgrep.json
+  artifacts:
+    when: always
+    paths: [semgrep.json]
+
+# 2. Analyse des dépendances
+dependencies:
+  stage: security
+  image: python:3.12-slim
+  script:
+    - pip install pip-audit==2.10.1
+    - pip-audit -r requirements.txt -f json -o pip-audit.json
+  artifacts:
+    when: always
+    paths: [pip-audit.json]
+
+# 4. Détection de secrets sur TOUT l'historique, valeurs caviardées
+secrets:
+  stage: security
+  image:
+    name: $GITLEAKS_IMAGE
+    entrypoint: [""]
+  variables:
+    GIT_DEPTH: "0"
+  script:
+    - gitleaks git --redact --verbose --exit-code 1 --report-format json --report-path gitleaks.json .
+  artifacts:
+    when: always
+    paths: [gitleaks.json]
+
+# 5. Analyse des fichiers de déploiement (Dockerfile, puis manifestes Kubernetes)
+iac:
+  stage: security
+  image:
+    name: $TRIVY_IMAGE
+    entrypoint: [""]
+  script:
+    - trivy config --severity HIGH,CRITICAL --exit-code 1 .
+
+build:
+  stage: build
+  image: docker:27
+  services: ["docker:27-dind"]
+  script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    - docker build -t "$APP_IMAGE" .
+    # L'image ne doit pas s'exécuter en root
+    - test "$(docker image inspect --format '{{.Config.User}}' "$APP_IMAGE")" = "10001:10001"
+    - docker push "$APP_IMAGE"
+
+# 3. Analyse de l'image de conteneur
+image-scan:
+  stage: image-scan
+  image:
+    name: $TRIVY_IMAGE
+    entrypoint: [""]
+  variables:
+    GIT_STRATEGY: none
+    TRIVY_USERNAME: $CI_REGISTRY_USER
+    TRIVY_PASSWORD: $CI_REGISTRY_PASSWORD
+  script:
+    - trivy image --scanners vuln --severity CRITICAL --ignore-unfixed --exit-code 1 "$APP_IMAGE"
+    - trivy image --scanners secret --exit-code 1 "$APP_IMAGE"

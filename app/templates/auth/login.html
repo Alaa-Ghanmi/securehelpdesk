@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block title %}Log in{% endblock %}
+{% block content %}
+<div class="card mx-auto auth-card">
+  <div class="card-body">
+    <h1 class="h4">Log in</h1>
+    <form method="post">
+      <input type="hidden" name="csrf_token" value="{{ csrf_token() }}">
+      <label class="form-label" for="username">Username</label>
+      <input class="form-control mb-3" id="username" name="username" required maxlength="50">
+      <label class="form-label" for="password">Password</label>
+      <input class="form-control mb-3" id="password" name="password" type="password" required maxlength="128">
+      <button class="btn btn-primary w-100">Log in</button>
+    </form>
+  </div>
+</div>
+{% endblock %}

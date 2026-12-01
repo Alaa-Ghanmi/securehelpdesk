@@ -1,0 +1,38 @@
+# Local laboratory only. Ports are bound to 127.0.0.1: never change this.
+name: securehelpdesk-lab
+
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?run "python generate_env.py" first}
+      DB_PASSWORD: ${DB_PASSWORD:?run "python generate_env.py" first}
+    ports:
+      - "127.0.0.1:5432:5432"
+    volumes:
+      - db-data:/var/lib/postgresql/data
+      # Mounted without needing the executable bit (the image then sources it).
+      - ./docker/init-db.sh:/docker-entrypoint-initdb.d/init-db.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U helpdesk -d helpdesk"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  web:
+    build: .
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      LAB_MODE: "1"
+      SECRET_KEY: ${SECRET_KEY:?run "python generate_env.py" first}
+      SEED_PASSWORD: ${SEED_PASSWORD:?run "python generate_env.py" first}
+      DATABASE_URL: postgresql+psycopg://helpdesk:${DB_PASSWORD}@db:5432/helpdesk
+    ports:
+      - "127.0.0.1:5000:5000"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+
+volumes:
+  db-data:

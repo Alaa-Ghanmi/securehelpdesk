@@ -1,0 +1,9 @@
+# Allow-list: send only what the Dockerfile needs.
+*
+!requirements.txt
+!wsgi.py
+!app
+!docker/entrypoint.sh
+**/__pycache__
+**/*.pyc
+**/.env*
