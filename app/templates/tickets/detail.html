@@ -9,7 +9,7 @@
   Priority: {{ PRIORITY_LABELS[ticket.priority] }} |
   Created: {{ ticket.created_at.strftime('%Y-%m-%d %H:%M %Z') }}
 </p>
-<div class="card card-body mb-4 ticket-description">{# VULN-03 (stored XSS): "safe" disables escaping, see security/03-stored-xss.md #}{{ ticket.description|safe }}</div>
+<div class="card card-body mb-4 ticket-description">{{ ticket.description }}</div>
 
 {% if current_user.role == 'admin' or (current_user.role == 'technician' and ticket.technician_id == current_user.id) %}
 <form method="post" action="{{ url_for('tickets.update_ticket', ticket_id=ticket.id) }}" class="card card-body mb-3">

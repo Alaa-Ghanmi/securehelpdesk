@@ -1,7 +1,7 @@
 """Application factory.
 
-WARNING: educational laboratory containing intentional vulnerabilities.
-Never deploy it on a public or shared network.
+Corrected version of the laboratory (the four initial flaws are fixed).
+This does not mean the application is secure: keep it local.
 """
 from flask import Flask, redirect, render_template, url_for
 from flask_login import current_user
@@ -21,12 +21,11 @@ def create_app(overrides=None):
     login_manager.login_view = "auth.login"
     login_manager.login_message_category = "warning"
 
-    from . import admin, auth, cli, debug, models, tickets
+    from . import admin, auth, cli, models, tickets
 
     app.register_blueprint(auth.bp)
     app.register_blueprint(tickets.bp)
     app.register_blueprint(admin.bp)
-    app.register_blueprint(debug.bp)  # VULN-04, see debug.py
     cli.register(app)
 
     @app.context_processor
@@ -49,8 +48,15 @@ def create_app(overrides=None):
     def not_found(_error):
         return render_template("error.html", code=404, message="Page not found."), 404
 
-    # VULN-04 (Security misconfiguration): no security headers are added
-    # (no Content-Security-Policy, X-Frame-Options, X-Content-Type-Options...).
-    # See security/04-misconfiguration.md.
+    @app.after_request
+    def security_headers(response):
+        response.headers["Content-Security-Policy"] = (
+            "default-src 'self'; img-src 'self' data:; object-src 'none'; "
+            "base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+        )
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        response.headers["X-Frame-Options"] = "DENY"
+        response.headers["Referrer-Policy"] = "same-origin"
+        return response
 
     return app

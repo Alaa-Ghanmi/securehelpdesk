@@ -20,23 +20,9 @@ def visible_tickets():
 
 
 def search_tickets(term):
-    """Search the visible tickets by title.
-
-    VULN-01 (SQL injection) - INTENTIONAL, see security/01-sql-injection.md.
-    The user input `term` is concatenated into the SQL text.
-    """
-    scope = {
-        "client": f"client_id = {int(current_user.id)}",
-        "technician": f"technician_id = {int(current_user.id)}",
-        "admin": "TRUE",
-    }[current_user.role]
-    sql = (
-        "SELECT id, title, status, priority, created_at FROM tickets "
-        f"WHERE {scope} AND title ILIKE '%{term}%' ORDER BY id"  # VULN-01
-    )
-    # no_parameters: send the text as is, so "%" is not read as a placeholder.
-    options = {"no_parameters": True}
-    return db.session.connection().exec_driver_sql(sql, execution_options=options).all()
+    """Search the visible tickets by title (parameterised query)."""
+    query = visible_tickets().where(Ticket.title.icontains(term, autoescape=True))
+    return db.session.scalars(query).all()
 
 
 @bp.get("/")
@@ -70,15 +56,22 @@ def create_ticket():
     return render_template("tickets/new.html")
 
 
+def can_view(ticket):
+    """A user may only read the tickets that concern them."""
+    if current_user.role == "admin":
+        return True
+    if current_user.role == "technician":
+        return ticket.technician_id == current_user.id
+    return ticket.client_id == current_user.id
+
+
 @bp.get("/<int:ticket_id>")
 @login_required
 def view_ticket(ticket_id):
-    """Show one ticket.
-
-    VULN-02 (Broken access control / IDOR) - INTENTIONAL, see security/02-idor.md.
-    The user is authenticated, but nothing checks that this ticket is theirs.
-    """
-    ticket = db.get_or_404(Ticket, ticket_id)  # VULN-02: no ownership check
+    """Show one ticket, after checking that the user may see it."""
+    ticket = db.get_or_404(Ticket, ticket_id)
+    if not can_view(ticket):
+        abort(404)
     technicians = []
     if current_user.role == "admin":
         technicians = db.session.scalars(
