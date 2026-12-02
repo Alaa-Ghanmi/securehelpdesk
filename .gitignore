@@ -8,3 +8,18 @@ __pycache__/
 .pytest_cache/
 *.log
 *.sqlite3
+
+# Kubernetes local artifacts
+securehelpdesk-web.tar
+
+# Security scan reports
+semgrep.json
+pip-audit.json
+gitleaks.json
+zap-report.html
+zap-report.json
+
+# Local tool artifacts
+.trivy/
+
+k8s/kyverno-install.yaml

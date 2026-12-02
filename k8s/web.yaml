@@ -1,0 +1,104 @@
+﻿apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: securehelpdesk-sa
+  namespace: securehelpdesk
+automountServiceAccountToken: false
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: securehelpdesk
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: securehelpdesk-web
+  template:
+    metadata:
+      labels:
+        app: securehelpdesk-web
+    spec:
+      serviceAccountName: securehelpdesk-sa
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        runAsGroup: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: web
+          image: docker.io/library/securehelpdesk-lab-web:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 5000
+          env:
+            - name: LAB_MODE
+              value: "1"
+            - name: SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: securehelpdesk-app-secret
+                  key: SECRET_KEY
+            - name: SEED_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: securehelpdesk-app-secret
+                  key: SEED_PASSWORD
+            - name: DB_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: securehelpdesk-app-secret
+                  key: DB_PASSWORD
+            - name: DATABASE_URL
+              value: "postgresql+psycopg://helpdesk:$(DB_PASSWORD)@postgres:5432/helpdesk"
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+          readinessProbe:
+            httpGet:
+              path: /login
+              port: http
+              httpHeaders:
+                - name: Host
+                  value: localhost
+            initialDelaySeconds: 10
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet:
+              path: /login
+              port: http
+              httpHeaders:
+                - name: Host
+                  value: localhost
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 3
+      volumes:
+        - name: tmp
+          emptyDir:
+            sizeLimit: 64Mi
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: securehelpdesk
+spec:
+  type: ClusterIP
+  selector:
+    app: securehelpdesk-web
+  ports:
+    - name: http
+      port: 5000
+      targetPort: http
