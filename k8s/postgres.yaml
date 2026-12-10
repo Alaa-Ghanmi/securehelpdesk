@@ -1,4 +1,5 @@
-﻿apiVersion: v1
+﻿
+apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
   name: postgres-data
@@ -26,13 +27,31 @@ spec:
       labels:
         app: securehelpdesk-postgres
     spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 70
+        runAsGroup: 70
+        fsGroup: 70
+        fsGroupChangePolicy: OnRootMismatch
+        seccompProfile:
+          type: RuntimeDefault
+
       containers:
         - name: postgres
           image: postgres:16-alpine
           imagePullPolicy: IfNotPresent
+
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+
           ports:
             - name: postgres
               containerPort: 5432
+
           env:
             - name: POSTGRES_PASSWORD
               valueFrom:
@@ -46,6 +65,7 @@ spec:
                   key: DB_PASSWORD
             - name: PGDATA
               value: /var/lib/postgresql/data/pgdata
+
           volumeMounts:
             - name: postgres-storage
               mountPath: /var/lib/postgresql/data
@@ -53,6 +73,11 @@ spec:
               mountPath: /docker-entrypoint-initdb.d/init-db.sh
               subPath: init-db.sh
               readOnly: true
+            - name: postgres-tmp
+              mountPath: /tmp
+            - name: postgres-run
+              mountPath: /var/run/postgresql
+
           readinessProbe:
             exec:
               command:
@@ -61,6 +86,7 @@ spec:
                 - pg_isready -U postgres
             initialDelaySeconds: 10
             periodSeconds: 5
+
           livenessProbe:
             exec:
               command:
@@ -69,6 +95,7 @@ spec:
                 - pg_isready -U postgres
             initialDelaySeconds: 30
             periodSeconds: 10
+
       volumes:
         - name: postgres-storage
           persistentVolumeClaim:
@@ -76,6 +103,10 @@ spec:
         - name: postgres-init
           configMap:
             name: postgres-init
+        - name: postgres-tmp
+          emptyDir: {}
+        - name: postgres-run
+          emptyDir: {}
 ---
 apiVersion: v1
 kind: Service
